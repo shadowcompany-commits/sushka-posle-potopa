@@ -1,0 +1,68 @@
+name: Сайт, SEO и рекламные ссылки
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * *' # 08:23 МСК
+  push:
+    branches: [main]
+    paths:
+      - 'tools/**'
+      - 'tests/**'
+      - 'examples/direct-synthetic.csv'
+      - '.github/workflows/site-quality.yml'
+  pull_request:
+    paths:
+      - 'tools/**'
+      - 'tests/**'
+      - 'examples/direct-synthetic.csv'
+      - '.github/workflows/site-quality.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-quality-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Тесты правил SEO и разметки Директа
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+
+  published:
+    name: Посадочные и карты сайта
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Проверить опубликованные страницы
+        shell: bash
+        run: python3 tools/sitecheck.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+  callback:
+    name: Обратный звонок на странице слива
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Подготовить Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/callback-env"
+          "$RUNNER_TEMP/callback-env/bin/pip" install --disable-pip-version-check playwright==1.62.0
+          "$RUNNER_TEMP/callback-env/bin/playwright" install --with-deps chromium
+      - name: Проверить кнопки на телефоне и десктопе
+        shell: bash
+        run: '"$RUNNER_TEMP/callback-env/bin/python" tools/check_callback.py | tee -a "$GITHUB_STEP_SUMMARY"'
