@@ -5,7 +5,9 @@ import os
 import re
 import sys
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -42,6 +44,25 @@ class SourceError(Exception):
     pass
 
 
+class RateLimited(SourceError):
+    pass
+
+
+def retry_seconds(header):
+    if not header:
+        return 61
+    value = header.strip()
+    if re.fullmatch(r"[0-9]+", value):
+        return float(value)
+    try:
+        until = parsedate_to_datetime(value)
+        if until.tzinfo is not None:
+            return max(0, (until - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return 61
+
+
 class NoRedirect(HTTPRedirectHandler):
     # Never forward the production credential to another endpoint.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -54,6 +75,8 @@ class Client:
         self.headers = {"Accept": "application/json", "User-Agent": "SUHO-procurement-monitor/1.0"}
         self.interval = 6.5 if demo else 0.5
         self.last_request = 0.0
+        self.retry_at = 0.0
+        self.stop_at = time.monotonic() + 540
         self.opener = build_opener(NoRedirect())
         if not demo:
             key = os.environ.get("GOSPLAN_API_KEY")
@@ -67,10 +90,16 @@ class Client:
         url = f"https://{self.host}/fz44/purchases?{urlencode(params)}"
         request = Request(url, headers=self.headers)
         for attempt in range(2):
-            time.sleep(max(0, self.last_request + self.interval - time.monotonic()))
+            ready = max(self.retry_at, self.last_request + self.interval)
+            if self.retry_at >= self.stop_at:
+                raise SourceError("HTTP 429: срок Retry-After выходит за пределы этой проверки.")
+            remaining = self.stop_at - max(ready, time.monotonic())
+            if remaining < 1:
+                raise SourceError("Истекло время сетевой проверки.")
+            time.sleep(max(0, ready - time.monotonic()))
             self.last_request = time.monotonic()
             try:
-                with self.opener.open(request, timeout=25) as response:
+                with self.opener.open(request, timeout=min(25, remaining)) as response:
                     raw = response.read(5_000_001)
                 if len(raw) > 5_000_000:
                     raise SourceError("Слишком большой ответ API.")
@@ -79,8 +108,11 @@ class Client:
                     raise SourceError("Источник изменил формат ответа.")
                 return data
             except HTTPError as error:
-                if attempt == 0 and (error.code == 429 or error.code in (502, 503, 504)):
-                    time.sleep(61 if error.code == 429 else 3)
+                if error.code == 429:
+                    self.retry_at = time.monotonic() + retry_seconds(error.headers.get("Retry-After"))
+                    raise RateLimited("HTTP 429") from None
+                if attempt == 0 and error.code in (502, 503, 504):
+                    time.sleep(3)
                     continue
                 raise SourceError(f"HTTP {error.code}") from None
             except (URLError, OSError, TimeoutError):
@@ -127,35 +159,46 @@ def deadline_status(value, now):
 def scan(client, now):
     since = (now - timedelta(days=30)).isoformat(timespec="seconds")
     seen, candidates, issues = set(), {}, []
-    complete = 0
-    for region, label in REGIONS.items():
-        for term in TERMS:
-            try:
-                for index in range(PAGES):
-                    rows = client.page(region, term, index * PAGE_SIZE, since)
-                    for row in rows:
-                        number, title = row.get("purchase_number"), row.get("object_info")
-                        if (not isinstance(number, str) or not re.fullmatch("[0-9]{19}", number)
-                                or not isinstance(title, str) or not title.strip()
-                                or "stage" not in row or "region" not in row):
-                            raise SourceError("В выдаче пропущены обязательные поля.")
-                        if row["stage"] != 1 or row["region"] != region:
-                            raise SourceError("API вернул данные вне переданных фильтров.")
-                        seen.add(number)
-                        kind = classify(title)
-                        deadline, pending = deadline_status(row.get("collecting_finished_at"), now)
-                        if kind and pending:
-                            candidates[number] = (label, kind, deadline)
-                    if len(rows) < PAGE_SIZE:
-                        complete += 1
-                        break
-                else:
-                    raise SourceError(f"Достигнут лимит {PAGES * PAGE_SIZE} извещений.")
-            except SourceError as error:
-                issues.append(f"{label}, «{term}» — {error}")
+    complete = recovered = deferred = 0
+    # Сохраняем страницу, получившую 429; возвращаемся к ней один раз в конце очереди.
+    queue = deque((region, term, 0, False) for region in REGIONS for term in TERMS)
+    while queue:
+        region, term, first_page, retry = queue.popleft()
+        label = REGIONS[region]
+        try:
+            for index in range(first_page, PAGES):
+                rows = client.page(region, term, index * PAGE_SIZE, since)
+                for row in rows:
+                    number, title = row.get("purchase_number"), row.get("object_info")
+                    if (not isinstance(number, str) or not re.fullmatch("[0-9]{19}", number)
+                            or not isinstance(title, str) or not title.strip()
+                            or "stage" not in row or "region" not in row):
+                        raise SourceError("В выдаче пропущены обязательные поля.")
+                    if row["stage"] != 1 or row["region"] != region:
+                        raise SourceError("API вернул данные вне переданных фильтров.")
+                    seen.add(number)
+                    kind = classify(title)
+                    deadline, pending = deadline_status(row.get("collecting_finished_at"), now)
+                    if kind and pending:
+                        candidates[number] = (label, kind, deadline)
+                if len(rows) < PAGE_SIZE:
+                    complete += 1
+                    recovered += int(retry)
+                    break
+            else:
+                raise SourceError(f"Достигнут лимит {PAGES * PAGE_SIZE} извещений.")
+        except RateLimited as error:
+            if retry:
+                issues.append(f"{label}, «{term}» — {error} после повторной попытки.")
+            else:
+                deferred += 1
+                queue.append((region, term, index, True))
+        except SourceError as error:
+            issues.append(f"{label}, «{term}» — {error}")
     lines = [
         f"Проверка закупок 44-ФЗ · {now:%d.%m.%Y %H:%M} МСК",
         f"Поиск по названию закупки за 30 дней. Завершено поисков {complete} из {len(REGIONS) * len(TERMS)}.",
+        f"Восстановлено после HTTP 429: {recovered} из {deferred} отложенных поисков.",
         f"Уникальных извещений просмотрено: {len(seen)}. Возможных заказов: {len(candidates)}.",
         "Регион относится к заказчику. Адрес объекта, срок и полный объём работ уточняйте в ЕИС.",
     ]
