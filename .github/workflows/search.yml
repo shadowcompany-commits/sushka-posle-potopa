@@ -1,0 +1,46 @@
+name: Поиск закупок СУХО
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Источник закупок
+        type: choice
+        required: true
+        default: demo
+        options:
+          - demo
+          - production
+  push:
+    branches: [main]
+    paths:
+      - scan.py
+      - .github/workflows/search.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suho-procurement-search
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Получить скрипт поиска
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Разовая проверка через тестовый сервер
+        if: github.event_name == 'push' || inputs.source == 'demo'
+        shell: bash
+        run: python3 scan.py --demo >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Поиск через основной сервер
+        if: github.event_name == 'workflow_dispatch' && inputs.source == 'production'
+        env:
+          GOSPLAN_API_KEY: ${{ secrets.GOSPLAN_API_KEY }}
+        shell: bash
+        run: python3 scan.py >> "$GITHUB_STEP_SUMMARY"
