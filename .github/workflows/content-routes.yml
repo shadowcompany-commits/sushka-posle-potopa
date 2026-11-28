@@ -1,0 +1,40 @@
+name: Ссылки из статей на услуги
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '45 5 * * 1' # Понедельник, 08:45 по Москве
+  push:
+    branches: [main]
+    paths:
+      - 'tools/content_routes.py'
+      - 'tests/test_content_routes.py'
+      - '.github/workflows/content-routes.yml'
+  pull_request:
+    paths:
+      - 'tools/content_routes.py'
+      - 'tests/test_content_routes.py'
+      - '.github/workflows/content-routes.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: content-routes-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Проверка маршрутов читателя
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Проверить правила поиска ссылок
+        run: python3 -m unittest discover -s tests -p test_content_routes.py -v
+      - name: Проверить опубликованные статьи
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: python3 tools/content_routes.py | tee -a "$GITHUB_STEP_SUMMARY"

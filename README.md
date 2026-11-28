@@ -7,6 +7,14 @@
 | После протечки намокли пол или стены | [Рассчитать стоимость сушки](https://sushka-moskva.ru/?utm_source=github&utm_medium=referral&utm_campaign=suho_services&utm_content=drying) |
 | В квартире, подвале или паркинге стоит вода | [Рассчитать стоимость откачки](https://sushka-moskva.ru/otkachka-vody-msc?utm_source=github&utm_medium=referral&utm_campaign=suho_services&utm_content=pumping) |
 
+## После залива
+
+[Все услуги и инструкции СУХО](https://sushka-moskva.ru/blog?utm_source=github&utm_medium=referral&utm_campaign=suho_services&utm_content=catalog)
+
+- Если вода ушла под ламинат или кварцвинил, можно проверить, какие слои пола намокли и нужна ли сушка. [Обследование и сушка пола](https://sushka-moskva.ru/sushka-pola-posle-zatopleniya?utm_source=github&utm_medium=referral&utm_campaign=suho_services&utm_content=floor)
+- Если после протечки на стене остаётся влажное пятно, на странице услуги описаны обследование и порядок работ. [Сушка стен после залива](https://sushka-moskva.ru/sushka-sten?utm_source=github&utm_medium=referral&utm_campaign=suho_services&utm_content=walls)
+- Если нужно решить, снимать ли ламинат, начните с разбора признаков намокания подложки и основания. [Что проверить под ламинатом](https://sushka-moskva.ru/blog/voda-pod-laminatom-posle-zaliva?utm_source=github&utm_medium=referral&utm_campaign=suho_services&utm_content=laminate_guide)
+
 ## Поиск заказов
 
 [Открыть подборку поисков по Москве и Московской области](POISK.md). Внутри — ленты заданий, запросы по словам заказчиков и площадки закупок. По каждому найденному объявлению проверяйте место работ и срок отклика.
@@ -30,3 +38,7 @@
 | Разметка объявлений | Локальная сверка исходного URL и параметров кампании, группы и объявления до публикации. Показывает пропавшие или заменённые метки, выводит номер строки. [Инструкция и формат CSV](docs/direct-links.md) |
 
 После публикации страницы слива запустите проверку сайта. Этап «Обратный звонок» должен пройти на обеих ширинах. Подтверждение получения заявки в CRM проверяется отдельно по фактическому обращению. Для оценки рекламы сопоставляйте расходы кампании с целевыми обращениями и оплаченными заказами из той же когорты.
+
+## Связь статей с услугами
+
+[Открыть проверку статей](https://github.com/shadowcompany-commits/sushka-posle-potopa/actions/workflows/content-routes.yml). Отчёт показывает, где ссылка на подходящую услугу уже есть в тексте и где читателю доступно только меню. [Редакторские правки и проверенные исключения](docs/article-links.md) · [Текущее состояние работ по сайту](https://github.com/shadowcompany-commits/sushka-posle-potopa/issues/1).
