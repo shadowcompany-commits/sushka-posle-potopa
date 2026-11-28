@@ -36,11 +36,11 @@ jobs:
       - name: Разовая проверка через тестовый сервер
         if: github.event_name == 'push' || inputs.source == 'demo'
         shell: bash
-        run: python3 scan.py --demo >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scan.py --demo | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Поиск через основной сервер
         if: github.event_name == 'workflow_dispatch' && inputs.source == 'production'
         env:
           GOSPLAN_API_KEY: ${{ secrets.GOSPLAN_API_KEY }}
         shell: bash
-        run: python3 scan.py >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scan.py | tee -a "$GITHUB_STEP_SUMMARY"
