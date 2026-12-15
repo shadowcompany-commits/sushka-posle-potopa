@@ -8,9 +8,9 @@ from urllib.parse import parse_qsl, urlsplit
 
 FIELDS = ("Услуга", "Ссылка на сайт", "Параметры кампании", "Параметры группы", "Параметры объявления")
 LANDINGS = {
-    "сушка": "/",
-    "откачка": "/otkachka-vody-msc",
-    "потолок": "/sliv-vody-s-natyazhnogo-potolka",
+    "сушка": ("/sushka-pomescheniy", "/"),
+    "откачка": ("/otkachka-vody-msc",),
+    "потолок": ("/sliv-vody-s-natyazhnogo-potolka",),
 }
 TAGS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "callibri")
 
@@ -32,15 +32,15 @@ def audit_row(row):
     service, link, *settings = (row[k].strip() for k in FIELDS)
     if not service or not link or "?" in (service, link, *settings):
         return ["Данных недостаточно для проверки."], []
-    expected_path = LANDINGS.get(service.casefold())
-    if expected_path is None:
+    expected_paths = LANDINGS.get(service.casefold())
+    if expected_paths is None:
         return ["Неизвестное направление, проверьте колонку «Услуга»."], []
     errors, notes = [], []
     try:
         url = urlsplit(link)
         if (url.scheme != "https" or url.hostname != "sushka-moskva.ru" or
                 url.port not in (None, 443) or url.username is not None or
-                url.password is not None or (url.path or "/") != expected_path):
+                url.password is not None or (url.path or "/") not in expected_paths):
             errors.append("Ссылка отличается от проверяемой посадочной для этого направления.")
         inline = parse_params(url.query)
         blocks = [parse_params(value) for value in settings]
